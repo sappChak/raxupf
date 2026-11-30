@@ -1,5 +1,6 @@
 pub mod common;
-pub mod dataplane;
+pub mod downlink_encap;
 pub mod helpers;
 pub mod pfcp;
 pub mod rules;
+pub mod uplink_decap;

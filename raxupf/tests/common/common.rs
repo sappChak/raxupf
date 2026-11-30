@@ -1,9 +1,9 @@
 #![allow(unused_variables)]
 
-use std::sync::Arc;
+use std::{net::Ipv4Addr, sync::Arc};
 
 use raxupf::{
-    BpfMaps, StoreRules,
+    AyaArray, BpfMaps, StoreRules,
     configuration::config::get_configuration,
     loader::{LoadResult, load_ebpf, load_xdp_progs},
     pfcp::PfcpContext,
@@ -64,8 +64,8 @@ impl<'a> TestSetup<'a> {
 pub async fn spawn_cp_test_setup<'a>() -> anyhow::Result<TestSetup<'a>> {
     let configuration = get_configuration().unwrap();
 
-    assert_eq!(configuration.pfcp.node_id, "172.20.0.1".to_string());
-    assert_eq!(configuration.pfcp.local_addr, "172.20.0.1".to_string());
+    assert_eq!(configuration.pfcp.node_id, "127.0.0.1".to_string());
+    assert_eq!(configuration.pfcp.local_addr, "127.0.0.1".to_string());
     assert_eq!(configuration.gtpu.mode, "generic".to_string());
 
     let ebpf = load_ebpf().await?;
@@ -84,9 +84,14 @@ pub async fn spawn_dataplane_test_setup<'a>(
 ) -> anyhow::Result<TestSetup<'a>> {
     let configuration = get_configuration().unwrap();
 
-    assert_eq!(configuration.pfcp.node_id, "172.20.0.1".to_string());
-    assert_eq!(configuration.pfcp.local_addr, "172.20.0.1".to_string());
+    assert_eq!(configuration.pfcp.node_id, "127.0.0.1".to_string());
+    assert_eq!(configuration.pfcp.local_addr, "127.0.0.1".to_string());
     assert_eq!(configuration.gtpu.mode, "generic".to_string());
+
+    let gtpu_addr = configuration.gtpu.ipv4_addr.parse::<Ipv4Addr>()?;
+    let mut array = AyaArray::try_from(ebpf.take_map("INT_IPS_V4").unwrap())?;
+    array.set(0, gtpu_addr.to_bits(), 0)?;
+    array.set(1, gtpu_addr.to_bits(), 0)?;
 
     let maps = Arc::new(BpfMaps::new(ebpf)?);
     let load_result = load_xdp_progs(ebpf)?;
