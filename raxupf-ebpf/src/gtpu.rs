@@ -1,6 +1,7 @@
 use core::net::{IpAddr, Ipv4Addr};
 
 use aya_ebpf::{helpers::generated::bpf_xdp_adjust_head, programs::XdpContext};
+use aya_log_ebpf::debug;
 use network_types::{
     eth::EthHdr,
     ip::{IpProto, Ipv4Hdr},
@@ -14,6 +15,13 @@ use raxupf_common::gtpu::{
 
 use crate::helpers::{csum_replace4, ipv4_csum, ptr_at, ptr_at_mut};
 
+pub struct AdjustResult {
+    pub src_ip: IpAddr,
+    pub dst_ip: IpAddr,
+    pub tot_len: u16,
+    pub proto: IpProto,
+}
+
 #[inline(always)]
 pub fn encapsulate_into_gtpu(
     ctx: &XdpContext,
@@ -22,7 +30,7 @@ pub fn encapsulate_into_gtpu(
     dscp: u8,
     qfi: u8,
     teid: u32,
-) -> Result<u16, ()> {
+) -> Result<AdjustResult, ()> {
     let (src_addr, dst_addr) = match (src_addr, dst_addr) {
         (IpAddr::V4(src), IpAddr::V4(dst)) => (*src, *dst),
         _ => return Err(()), // TODO: implement Ipv6
@@ -79,7 +87,14 @@ pub fn encapsulate_into_gtpu(
     };
     iph.set_checksum(csum);
 
-    Ok(iph.tot_len())
+    let res = AdjustResult {
+        src_ip: IpAddr::V4(iph.src_addr()),
+        dst_ip: IpAddr::V4(iph.dst_addr()),
+        tot_len: iph.tot_len(),
+        proto: iph.proto().map_err(|_| ())?,
+    };
+
+    Ok(res)
 }
 
 #[inline(always)]
@@ -88,7 +103,7 @@ pub fn update_gtpu(
     upf_ip: &IpAddr,
     remote_ip: &IpAddr,
     teid: u32,
-) -> Result<(IpAddr, u16), ()> {
+) -> Result<AdjustResult, ()> {
     let (upf_ip, remote_ip) = match (upf_ip, remote_ip) {
         (IpAddr::V4(upf), IpAddr::V4(remote)) => (*upf, *remote),
         _ => return Err(()), // TODO: implement Ipv6
@@ -109,11 +124,18 @@ pub fn update_gtpu(
         unsafe { &mut *ptr_at_mut(ctx, EthHdr::LEN + Ipv4Hdr::LEN + UdpHdr::LEN)? };
     gtpuh.set_teid(teid);
 
-    Ok((IpAddr::V4(iph.dst_addr()), iph.tot_len()))
+    let res = AdjustResult {
+        src_ip: IpAddr::V4(iph.src_addr()),
+        dst_ip: IpAddr::V4(iph.dst_addr()),
+        tot_len: iph.tot_len(),
+        proto: iph.proto().map_err(|_| ())?,
+    };
+
+    Ok(res)
 }
 
 #[inline(always)]
-pub fn decapsulate_gtpu(ctx: &XdpContext, psc_len: usize) -> Result<(IpAddr, u16, IpProto), ()> {
+pub fn decapsulate_gtpu(ctx: &XdpContext, psc_len: usize) -> Result<AdjustResult, ()> {
     let oeth: *const EthHdr = ptr_at(ctx, 0)?;
 
     let encap_size = Ipv4Hdr::LEN + UdpHdr::LEN + GtpuHdr::LEN + GtpuOptFields::LEN + psc_len;
@@ -133,11 +155,22 @@ pub fn decapsulate_gtpu(ctx: &XdpContext, psc_len: usize) -> Result<(IpAddr, u16
     };
 
     let iph: &Ipv4Hdr = unsafe { &*ptr_at(ctx, EthHdr::LEN)? };
-    Ok((
-        IpAddr::V4(iph.dst_addr()),
+    debug!(
+        ctx,
+        "decapsulated gtp-u packet: src_ip={:i}, dst_ip={:i}, tot_len={}",
+        iph.src_addr(),
+        iph.dst_addr(),
         iph.tot_len(),
-        iph.proto().map_err(|_| ())?,
-    ))
+    );
+
+    let res = AdjustResult {
+        src_ip: IpAddr::V4(iph.src_addr()),
+        dst_ip: IpAddr::V4(iph.dst_addr()),
+        tot_len: iph.tot_len(),
+        proto: iph.proto().map_err(|_| ())?,
+    };
+
+    Ok(res)
 }
 
 #[inline(always)]

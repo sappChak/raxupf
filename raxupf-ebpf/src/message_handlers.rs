@@ -1,9 +1,8 @@
 use aya_ebpf::{bindings::xdp_action, programs::XdpContext};
 use aya_log_ebpf::{debug, error};
-use network_types::ip::IpProto;
 
 use crate::{
-    gtpu::{decapsulate_gtpu, update_gtpu},
+    gtpu::{AdjustResult, decapsulate_gtpu, update_gtpu},
     helpers::route_packet_l2,
     maps::UPLINK_PDRS,
     parser::{PacketContext, PdrAction},
@@ -17,7 +16,12 @@ pub fn handle_gpdu_message(ctx: &XdpContext, pkt_ctx: &PacketContext) -> Result<
         return Ok(xdp_action::XDP_DROP);
     };
 
-    let ext_tot_len = gtp.psc.ext_tot_len();
+    let psc = match gtp.psc {
+        Some(ref psc) => psc,
+        None => return Err(()),
+    };
+
+    let ext_tot_len = psc.ext_tot_len();
     let local_ipv4 = pkt_ctx.upf_ip();
     let teid = gtp.gtpu.local_fteid.teid().value();
 
@@ -27,28 +31,35 @@ pub fn handle_gpdu_message(ctx: &XdpContext, pkt_ctx: &PacketContext) -> Result<
             Err(err) => return Ok(err),
         };
 
-        let (remote_ip, niph_len, protocol) = match parsed_pdr.action() {
-            PdrAction::Remove => match decapsulate_gtpu(ctx, ext_tot_len) {
-                Ok((remote_ip, len, proto)) => (remote_ip, len, proto),
-                Err(_) => {
-                    error!(ctx, "failed to decapsulate gtp-u packet");
-                    return Ok(xdp_action::XDP_DROP);
+        let AdjustResult {
+            src_ip,
+            dst_ip,
+            tot_len,
+            proto,
+        } = match parsed_pdr.action() {
+            PdrAction::Remove => {
+                debug!(ctx, "removing gtp-u header for uplink packet");
+                match decapsulate_gtpu(ctx, ext_tot_len) {
+                    Ok(res) => res,
+                    Err(_) => {
+                        error!(ctx, "failed to decapsulate gtp-u packet");
+                        return Ok(xdp_action::XDP_DROP);
+                    }
                 }
-            },
+            }
             PdrAction::Forward => {
-                let (remote_ip, len) =
-                    update_gtpu(ctx, local_ipv4, parsed_pdr.remote_ip(), parsed_pdr.teid())?;
-                (remote_ip, len, IpProto::Udp)
+                debug!(ctx, "updating gtp-u header for uplink packet");
+                update_gtpu(ctx, local_ipv4, parsed_pdr.remote_ip(), parsed_pdr.teid())?
             }
             _ => return Ok(xdp_action::XDP_DROP),
         };
 
         return route_packet_l2(
             ctx,
-            local_ipv4,
-            &remote_ip,
-            protocol,
-            niph_len,
+            &src_ip,
+            &dst_ip,
+            proto,
+            tot_len,
             ctx.ingress_ifindex() as u32,
         );
     }

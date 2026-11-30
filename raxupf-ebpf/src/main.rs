@@ -9,13 +9,13 @@ use aya_ebpf::{
     programs::XdpContext,
 };
 use aya_log_ebpf::{debug, error, warn};
-use network_types::{eth::EtherType, ip::IpProto};
+use network_types::eth::EtherType;
 use raxupf_common::{
     PROG_GTP, PROG_N6,
     gtpu::{GTPU_PORT, GtpuMessageType},
 };
 use raxupf_ebpf::{
-    gtpu::encapsulate_into_gtpu,
+    gtpu::{AdjustResult, encapsulate_into_gtpu},
     helpers::{parse_eth_hdr, parse_ip_header, parse_l4_header, route_packet_l2},
     maps::{DOWNLINK_PDRS_V4, DOWNLINK_PDRS_V6, INT_IPS_V4, INT_IPS_V6, JUMP_TABLE, PKT_CTX},
     message_handlers::{
@@ -163,7 +163,7 @@ fn handle_n6_pkt(ctx: &XdpContext, pkt_ctx: &PacketContext) -> Result<u32, ()> {
 
         let local_ip = pkt_ctx.upf_ip();
 
-        let (niph_len, protocol) = match parsed_pdr.action() {
+        let AdjustResult { tot_len, proto, .. } = match parsed_pdr.action() {
             PdrAction::Create => {
                 match encapsulate_into_gtpu(
                     ctx,
@@ -173,7 +173,7 @@ fn handle_n6_pkt(ctx: &XdpContext, pkt_ctx: &PacketContext) -> Result<u32, ()> {
                     parsed_pdr.qfi(),
                     parsed_pdr.teid(),
                 ) {
-                    Ok(ip_len) => (ip_len, IpProto::Udp),
+                    Ok(res) => res,
                     Err(_) => {
                         error!(ctx, "failed to encapsulate packet into gtp-u, dropping");
                         return Ok(xdp_action::XDP_DROP);
@@ -190,8 +190,8 @@ fn handle_n6_pkt(ctx: &XdpContext, pkt_ctx: &PacketContext) -> Result<u32, ()> {
             ctx,
             local_ip,
             parsed_pdr.remote_ip(),
-            protocol,
-            niph_len,
+            proto,
+            tot_len,
             ctx.ingress_ifindex() as u32,
         );
     }
