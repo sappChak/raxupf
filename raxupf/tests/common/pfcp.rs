@@ -1,7 +1,4 @@
-use std::{
-    net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4},
-    str::FromStr,
-};
+use std::net::{SocketAddr, SocketAddrV4};
 
 use raxupf::{
     handlers::{
@@ -47,7 +44,10 @@ use rs_pfcp::{
 
 use crate::{
     common::spawn_cp_test_setup,
-    helpers::{CreatePdrParams, create_downlink_pdr, create_uplink_pdr},
+    helpers::{
+        CreatePdrParams, create_downlink_pdr, create_uplink_pdr, dl_pdr_params, ul_pdr_params,
+    },
+    topology::{CP_TEID, DNN, GNB_IP, PFCP_PORT, SMF_IP, SMF_NODE_ID, SMF_SEID},
 };
 
 #[tokio::test]
@@ -55,18 +55,10 @@ async fn basic_pfcp_lifecycle_succeeds() -> anyhow::Result<()> {
     // Arrange
     let test_setup = spawn_cp_test_setup().await.unwrap();
     let ctx = test_setup.ctx();
-    let gnb_ipv4 = Ipv4Addr::from_str("172.20.0.140").unwrap();
-    let (smf_ipv4, smf_port) = (Ipv4Addr::from_str("172.20.0.110").unwrap(), 8805);
-    let smf_ip = IpAddr::V4(smf_ipv4);
-    let smf_sock_addr = SocketAddr::V4(SocketAddrV4::new(smf_ipv4, smf_port));
-    let nodeid_fqdn = "smf.open5gs.org";
-    let ue_ipv4 = Ipv4Addr::from_str("10.60.0.2").unwrap();
-    let ue_ip = IpAddr::V4(ue_ipv4);
-    let smf_seid = 0x3a5u64;
-    let dnn = "internet";
+    let smf_sock_addr = SocketAddr::V4(SocketAddrV4::new(SMF_IP, PFCP_PORT));
 
     let association_setup_request = AssociationSetupRequestBuilder::new(1)
-        .node_id_fqdn(nodeid_fqdn)
+        .node_id_fqdn(SMF_NODE_ID)
         .recovery_time_stamp(std::time::SystemTime::now())
         .build();
 
@@ -97,13 +89,13 @@ async fn basic_pfcp_lifecycle_succeeds() -> anyhow::Result<()> {
         .bar_id(bar.bar_id)
         .build()?;
     let uplink_far = CreateFar::builder(FarId::new(2))
-        .forward_to_network(Interface::Core, NetworkInstance::new(dnn))
+        .forward_to_network(Interface::Core, NetworkInstance::new(DNN))
         .build()?;
     let cp_far = CreateFar::builder(FarId::new(3))
         .apply_action(ApplyAction::FORW)
         .forwarding_parameters(
             ForwardingParameters::new(DestinationInterface::new(Interface::CpFunction))
-                .with_outer_header_creation(OuterHeaderCreation::gtpu_ipv4(1, smf_ipv4)),
+                .with_outer_header_creation(OuterHeaderCreation::gtpu_ipv4(1, SMF_IP)),
         )
         .build()?;
 
@@ -134,72 +126,48 @@ async fn basic_pfcp_lifecycle_succeeds() -> anyhow::Result<()> {
         .unwrap();
 
     let params = CreatePdrParams {
-        pdr_id: 1,
-        teid: None,
-        smf_ip,
-        ue_ip: Some(ue_ip),
-        source_interface: SourceInterfaceValue::Core,
-        dnn: dnn.to_string(),
-        description: None,
-        flow_description: None,
-        precedence: 65535,
         far_id: unknown_far.far_id.value,
         qer_id: qer.qer_id.value,
         urr_id: urr.urr_id.id,
+        ..dl_pdr_params()
     };
     let downlink_pdr = create_downlink_pdr(&params)?;
 
     let params = CreatePdrParams {
-        pdr_id: 2,
-        teid: Some(0x500a),
-        smf_ip,
-        ue_ip: None,
-        source_interface: SourceInterfaceValue::Access,
-        dnn: dnn.to_string(),
-        description: Some(6), // GTPU_UDP_IP
-        flow_description: None,
-        precedence: 65535,
         far_id: uplink_far.far_id.value,
         qer_id: qer.qer_id.value,
         urr_id: urr.urr_id.id,
+        ..ul_pdr_params()
     };
     let uplink_pdr = create_uplink_pdr(&params)?;
 
     let params = CreatePdrParams {
         pdr_id: 3,
-        teid: Some(0x1d32),
-        smf_ip,
-        ue_ip: None,
+        teid: Some(CP_TEID),
         source_interface: SourceInterfaceValue::CpFunction,
-        dnn: dnn.to_string(),
-        description: Some(6), // GTPU_UDP_IP
-        flow_description: None,
         precedence: 255,
         far_id: cp_far.far_id.value,
         qer_id: qer.qer_id.value,
         urr_id: urr.urr_id.id,
+        ..ul_pdr_params()
     };
     let cp_pdr = create_uplink_pdr(&params)?;
 
     let params = CreatePdrParams {
         pdr_id: 4,
-        teid: Some(0x500a),
-        smf_ip,
-        ue_ip: None,
         source_interface: SourceInterfaceValue::CpFunction,
-        dnn: dnn.to_string(),
-        description: Some(6), // GTPU_UDP_IP
         flow_description: Some("permit out 58 from ff02::2/128 to assigned".to_string()),
         precedence: 255,
         far_id: unknown_far.far_id.value,
         qer_id: qer.qer_id.value,
         urr_id: urr.urr_id.id,
+        ..ul_pdr_params()
     };
     let icmpv6_pdr = create_uplink_pdr(&params)?;
 
     let session_estab_request = SessionEstablishmentRequestBuilder::new(0, 3)
-        .node_id_fqdn(nodeid_fqdn)
-        .fseid(smf_seid, smf_ipv4)
+        .node_id_fqdn(SMF_NODE_ID)
+        .fseid(SMF_SEID, SMF_IP)
         .add_pdr(uplink_pdr)
         .add_pdr(downlink_pdr)
         .add_pdr(cp_pdr)
@@ -242,8 +210,8 @@ async fn basic_pfcp_lifecycle_succeeds() -> anyhow::Result<()> {
                         Interface::Access,
                     ),
                 )
-                .with_network_instance(NetworkInstance::new(dnn))
-                .with_outer_header_creation(OuterHeaderCreation::gtpu_ipv4(1, gnb_ipv4))
+                .with_network_instance(NetworkInstance::new(DNN))
+                .with_outer_header_creation(OuterHeaderCreation::gtpu_ipv4(1, GNB_IP))
                 .with_three_gpp_interface_type(ThreeGppInterfaceTypeIe::new(
                     ThreeGppInterfaceType::N3,
                 )),
@@ -251,7 +219,7 @@ async fn basic_pfcp_lifecycle_succeeds() -> anyhow::Result<()> {
         .build()?;
 
     let session_mod_request = SessionModificationRequestBuilder::new(up_seid, 4)
-        .fseid(smf_seid, smf_ipv4)
+        .fseid(SMF_SEID, SMF_IP)
         .update_fars(vec![updated_downlink_far.to_ie()])
         .build();
 

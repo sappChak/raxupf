@@ -1,13 +1,16 @@
 #![allow(unused_variables)]
 
-use std::{net::Ipv4Addr, sync::Arc};
+use std::{process::Command, sync::Arc};
 
+use aya::test_helpers::NetNsGuard;
 use raxupf::{
     AyaArray, BpfMaps, StoreRules,
-    configuration::config::get_configuration,
+    configuration::config::{Configuration, get_configuration},
     loader::{LoadResult, load_ebpf, load_xdp_progs},
     pfcp::PfcpContext,
 };
+
+use crate::topology::{CORE_PREFIX_LEN, DN_IP, DN_MAC, GNB_IP, GNB_MAC, N3_IFACE, UPF_IP, UPF_MAC};
 
 pub struct MockMaps {}
 
@@ -53,6 +56,9 @@ pub struct TestSetup<'a> {
     pub ctx: Arc<PfcpContext>,
     pub _ebpf: Option<aya::Ebpf>,
     pub xdp: Option<LoadResult<'a>>,
+    /// Index of the N3 interface inside the test netns.
+    pub n3_ifindex: u32,
+    _netns: NetNsGuard,
 }
 
 impl<'a> TestSetup<'a> {
@@ -61,12 +67,61 @@ impl<'a> TestSetup<'a> {
     }
 }
 
-pub async fn spawn_cp_test_setup<'a>() -> anyhow::Result<TestSetup<'a>> {
-    let configuration = get_configuration().unwrap();
+fn ip(args: &[&str]) {
+    let st = Command::new("ip").args(args).status().unwrap();
+    assert!(st.success(), "ip with {:?} failed", args);
+}
 
-    assert_eq!(configuration.pfcp.node_id, "127.0.0.1".to_string());
-    assert_eq!(configuration.pfcp.local_addr, "127.0.0.1".to_string());
-    assert_eq!(configuration.gtpu.mode, "generic".to_string());
+fn fmt_mac(mac: [u8; 6]) -> String {
+    mac.map(|b| format!("{b:02x}")).join(":")
+}
+
+fn prepare_netns() -> (NetNsGuard, u32) {
+    let ns = NetNsGuard::new().unwrap();
+
+    let upf_mac = fmt_mac(UPF_MAC);
+    let upf_cidr = format!("{UPF_IP}/{CORE_PREFIX_LEN}");
+    ip(&["link", "add", N3_IFACE, "type", "dummy"]);
+    ip(&["link", "set", N3_IFACE, "address", upf_mac.as_str()]);
+    ip(&["addr", "add", upf_cidr.as_str(), "dev", N3_IFACE]);
+    ip(&["link", "set", N3_IFACE, "up"]);
+
+    for (addr, mac) in [(DN_IP, DN_MAC), (GNB_IP, GNB_MAC)] {
+        let (addr, mac) = (addr.to_string(), fmt_mac(mac));
+        ip(&[
+            "neigh",
+            "add",
+            addr.as_str(),
+            "lladdr",
+            mac.as_str(),
+            "dev",
+            N3_IFACE,
+            "nud",
+            "permanent",
+        ]);
+    }
+
+    let ifindex = nix::net::if_::if_nametoindex(N3_IFACE).unwrap();
+    (ns, ifindex)
+}
+
+fn load_test_configuration() -> Configuration {
+    let configuration =
+        get_configuration().expect("failed to load configuration (is APP_ENV=test set?)");
+
+    let upf_ip = UPF_IP.to_string();
+    assert_eq!(configuration.pfcp.node_id, upf_ip);
+    assert_eq!(configuration.pfcp.local_addr, upf_ip);
+    assert_eq!(configuration.gtpu.ipv4_addr, upf_ip);
+    assert_eq!(configuration.gtpu.iface, N3_IFACE);
+    assert_eq!(configuration.gtpu.mode, "generic");
+
+    configuration
+}
+
+pub async fn spawn_cp_test_setup<'a>() -> anyhow::Result<TestSetup<'a>> {
+    let configuration = load_test_configuration();
+    let (netns, n3_ifindex) = prepare_netns();
 
     let ebpf = load_ebpf().await?;
     let maps = Arc::new(MockMaps {});
@@ -76,22 +131,20 @@ pub async fn spawn_cp_test_setup<'a>() -> anyhow::Result<TestSetup<'a>> {
         ctx,
         _ebpf: Some(ebpf),
         xdp: None,
+        n3_ifindex,
+        _netns: netns,
     })
 }
 
 pub async fn spawn_dataplane_test_setup<'a>(
     ebpf: &'a mut aya::Ebpf,
 ) -> anyhow::Result<TestSetup<'a>> {
-    let configuration = get_configuration().unwrap();
+    let configuration = load_test_configuration();
+    let (netns, n3_ifindex) = prepare_netns();
 
-    assert_eq!(configuration.pfcp.node_id, "127.0.0.1".to_string());
-    assert_eq!(configuration.pfcp.local_addr, "127.0.0.1".to_string());
-    assert_eq!(configuration.gtpu.mode, "generic".to_string());
-
-    let gtpu_addr = configuration.gtpu.ipv4_addr.parse::<Ipv4Addr>()?;
     let mut array = AyaArray::try_from(ebpf.take_map("INT_IPS_V4").unwrap())?;
-    array.set(0, gtpu_addr.to_bits(), 0)?;
-    array.set(1, gtpu_addr.to_bits(), 0)?;
+    array.set(0, UPF_IP.to_bits(), 0)?;
+    array.set(1, UPF_IP.to_bits(), 0)?;
 
     let maps = Arc::new(BpfMaps::new(ebpf)?);
     let load_result = load_xdp_progs(ebpf)?;
@@ -101,5 +154,7 @@ pub async fn spawn_dataplane_test_setup<'a>(
         ctx,
         _ebpf: None,
         xdp: Some(load_result),
+        n3_ifindex,
+        _netns: netns,
     })
 }

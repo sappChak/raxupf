@@ -1,6 +1,6 @@
-use std::{mem, net::Ipv6Addr, process::Command, sync::Arc};
+use std::{mem, net::Ipv6Addr, sync::Arc};
 
-use aya::{TestRun, TestRunOptions, test_helpers::NetNsGuard};
+use aya::{TestRun, TestRunOptions};
 use aya_ebpf::bindings::xdp_action;
 use etherparse::PacketBuilder;
 use raxupf::{StoreRules, loader::load_ebpf_with_logger};
@@ -13,57 +13,21 @@ use raxupf_common::{
     pdr::{OhrPod, PdrInfo},
 };
 
-use crate::common::spawn_dataplane_test_setup;
-
-const GNB_MAC: [u8; 6] = [0x02, 0x42, 0xac, 0x14, 0x00, 0xa0];
-const UPF_MAC: [u8; 6] = [0x02, 0x42, 0xac, 0x14, 0x00, 0x14];
-
-const GNB_IP: [u8; 4] = [172, 20, 0, 160];
-const UPF_IP: [u8; 4] = [127, 0, 0, 1];
-
-const UE_IP: [u8; 4] = [10, 60, 0, 17];
-const DNN_IP: [u8; 4] = [172, 20, 0, 155];
-const UE_UDP_PORT: u16 = 58331;
-const DNN_UDP_PORT: u16 = 5299;
-
-const UPF_TEID: u32 = 0x2bfd;
-const TTL: u8 = 64;
+use crate::{
+    common::spawn_dataplane_test_setup,
+    helpers::ul_pdr_params,
+    topology::{
+        DN_IP, DN_UDP_PORT, GNB_IP, GNB_MAC, IPV4_TTL, UE_IP, UE_UDP_PORT, UL_TEID, UPF_IP, UPF_MAC,
+    },
+};
 
 fn bytes_of<T: Sized>(val: &T) -> &[u8] {
     let size = size_of::<T>();
     unsafe { core::slice::from_raw_parts(core::ptr::from_ref::<T>(val).cast::<u8>(), size) }
 }
 
-fn ip(args: &[&str]) {
-    let st = Command::new("ip").args(args).status().unwrap();
-    assert!(st.success(), "ip with {:?} failed", args);
-}
-
-fn prepare_netns() -> (NetNsGuard, u32) {
-    let ns = NetNsGuard::new().unwrap();
-    ip(&["link", "add", "eth0", "type", "dummy"]);
-    ip(&["addr", "add", "172.20.0.130/16", "dev", "eth0"]);
-    ip(&["link", "set", "eth0", "up"]);
-    let n3 = nix::net::if_::if_nametoindex("eth0").unwrap();
-
-    ip(&[
-        "neigh",
-        "add",
-        "172.20.0.155",
-        "lladdr",
-        "aa:bb:cc:dd:ee:ff",
-        "dev",
-        "eth0",
-        "nud",
-        "permanent",
-    ]);
-
-    // ip(&["a"]);
-    // ip(&["route", "get", "172.20.0.155"]);
-    (ns, n3)
-}
-
 async fn prepare_ul_ctx(maps: Arc<dyn StoreRules + Send + Sync>) -> anyhow::Result<()> {
+    let params = ul_pdr_params();
     let mut pdrs = [PdrInfo::default(); PDR_MAP_SIZE];
     let far_id = 2;
 
@@ -71,8 +35,8 @@ async fn prepare_ul_ctx(maps: Arc<dyn StoreRules + Send + Sync>) -> anyhow::Resu
         pdi_mask: PdiMask::F_TEID,
         source_interface: SourceInterfacePod::ACCESS,
         fteid: FteidPod::new(
-            Teid::new(UPF_TEID),
-            UPF_IP,
+            Teid::new(UL_TEID),
+            UPF_IP.octets(),
             Ipv6Addr::UNSPECIFIED.octets(),
             true,
             false,
@@ -80,8 +44,8 @@ async fn prepare_ul_ctx(maps: Arc<dyn StoreRules + Send + Sync>) -> anyhow::Resu
         ..Default::default()
     };
     let expected_pdr = PdrInfo {
-        pdr_id: 2,
-        precedence: 65535,
+        pdr_id: params.pdr_id,
+        precedence: params.precedence,
         outer_header_removal: OhrPod::GTPU_UDP_IP,
         pdi: expected_pdi,
         allocated: PodBool::TRUE,
@@ -90,7 +54,7 @@ async fn prepare_ul_ctx(maps: Arc<dyn StoreRules + Send + Sync>) -> anyhow::Resu
     };
 
     pdrs[0] = expected_pdr;
-    maps.insert_ul_pdrs(UPF_TEID, pdrs)?;
+    maps.insert_ul_pdrs(UL_TEID, pdrs)?;
 
     let far = FarInfo {
         destination_interface: DestinationInterfacePod::CORE,
@@ -103,7 +67,8 @@ async fn prepare_ul_ctx(maps: Arc<dyn StoreRules + Send + Sync>) -> anyhow::Resu
 }
 
 fn inner_ipv4_upd(payload: &[u8]) -> Vec<u8> {
-    let builder = PacketBuilder::ipv4(UE_IP, DNN_IP, TTL).udp(UE_UDP_PORT, DNN_UDP_PORT);
+    let builder =
+        PacketBuilder::ipv4(UE_IP.octets(), DN_IP.octets(), IPV4_TTL).udp(UE_UDP_PORT, DN_UDP_PORT);
     let mut out = Vec::<u8>::with_capacity(builder.size(payload.len()));
     builder.write(&mut out, payload).unwrap();
     out
@@ -111,11 +76,11 @@ fn inner_ipv4_upd(payload: &[u8]) -> Vec<u8> {
 
 fn outer_ipv4_udp_gtpu(inner_ipv4: &[u8]) -> Vec<u8> {
     let builder = PacketBuilder::ethernet2(GNB_MAC, UPF_MAC)
-        .ipv4(GNB_IP, UPF_IP, TTL)
+        .ipv4(GNB_IP.octets(), UPF_IP.octets(), IPV4_TTL)
         .udp(GTPU_PORT, GTPU_PORT);
 
     let mut payload = Vec::<u8>::with_capacity(OUTER_HDRS_LEN_SUM + inner_ipv4.len());
-    let gtpu_hdr = GtpuHdr::new(UPF_TEID, inner_ipv4.len() as u16).unwrap();
+    let gtpu_hdr = GtpuHdr::new(UL_TEID, inner_ipv4.len() as u16).unwrap();
     // SAFETY: GtpuHdr consists of u8s
     let gtpuh = unsafe {
         core::slice::from_raw_parts(
@@ -154,17 +119,16 @@ fn outer_ipv4_udp_gtpu(inner_ipv4: &[u8]) -> Vec<u8> {
 
 #[tokio::test]
 async fn returns_tx_for_valid_session_packet() -> anyhow::Result<()> {
-    let (_ns, ifindex) = prepare_netns();
-
-    env_logger::builder().is_test(true).try_init()?;
+    let _ = env_logger::builder().is_test(true).try_init();
     let (mut ebpf, mut logger) = load_ebpf_with_logger().await?;
     let test_setup = spawn_dataplane_test_setup(&mut ebpf).await?;
+    let ifindex = test_setup.n3_ifindex;
     let ctx = test_setup.ctx();
     let maps = ctx.maps();
 
     prepare_ul_ctx(maps).await?;
 
-    let packet = outer_ipv4_udp_gtpu(&inner_ipv4_upd(b"hello world"));
+    let packet_in = outer_ipv4_udp_gtpu(&inner_ipv4_upd(b"hello world"));
 
     let mut binding = test_setup.xdp.unwrap();
     let xdp_prog = binding.xdp_prog();
@@ -182,7 +146,7 @@ async fn returns_tx_for_valid_session_packet() -> anyhow::Result<()> {
 
     let ctx = XdpMd {
         data: 0,
-        data_end: packet.len() as u32,
+        data_end: packet_in.len() as u32,
         data_meta: 0,
         ingress_ifindex: ifindex,
         // RX queue cannot be specified without specifying an ingress
@@ -197,7 +161,7 @@ async fn returns_tx_for_valid_session_packet() -> anyhow::Result<()> {
     let mut packet_out = [0u8; 1392];
 
     let opts = TestRunOptions {
-        data_in: Some(&packet),
+        data_in: Some(&packet_in),
         data_out: Some(&mut packet_out),
         ctx_in: Some(ctx_bytes),
         ctx_out: Some(&mut ctx_out),

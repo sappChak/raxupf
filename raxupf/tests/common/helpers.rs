@@ -19,10 +19,12 @@ use rs_pfcp::ie::{
     urr_id::UrrId,
 };
 
+use crate::topology::{DNN, UE_IP, UL_TEID, UPF_IP};
+
 pub struct CreatePdrParams {
     pub pdr_id: u16,
     pub teid: Option<u32>,
-    pub smf_ip: IpAddr,
+    pub fteid_ip: IpAddr,
     pub ue_ip: Option<IpAddr>,
     pub source_interface: SourceInterfaceValue,
     pub dnn: String,
@@ -34,9 +36,37 @@ pub struct CreatePdrParams {
     pub urr_id: u32,
 }
 
+pub fn ul_pdr_params() -> CreatePdrParams {
+    CreatePdrParams {
+        pdr_id: 2,
+        teid: Some(UL_TEID),
+        fteid_ip: IpAddr::V4(UPF_IP),
+        ue_ip: None,
+        source_interface: SourceInterfaceValue::Access,
+        dnn: DNN.to_string(),
+        description: Some(6), // GTPU_UDP_IP
+        flow_description: None,
+        precedence: 65535,
+        far_id: 0,
+        qer_id: 0,
+        urr_id: 0,
+    }
+}
+
+pub fn dl_pdr_params() -> CreatePdrParams {
+    CreatePdrParams {
+        pdr_id: 1,
+        teid: None,
+        ue_ip: Some(IpAddr::V4(UE_IP)),
+        source_interface: SourceInterfaceValue::Core,
+        description: None,
+        ..ul_pdr_params()
+    }
+}
+
 pub fn create_uplink_pdr(params: &CreatePdrParams) -> anyhow::Result<CreatePdr> {
     let uplink_fteid = FteidBuilder::new().teid(params.teid.unwrap());
-    let uplink_fteid = match params.smf_ip {
+    let uplink_fteid = match params.fteid_ip {
         IpAddr::V4(ipv4_addr) => uplink_fteid.ipv4(ipv4_addr).build().unwrap(),
         IpAddr::V6(ipv6_addr) => uplink_fteid.ipv6(ipv6_addr).build().unwrap(),
     };
@@ -53,7 +83,6 @@ pub fn create_uplink_pdr(params: &CreatePdrParams) -> anyhow::Result<CreatePdr> 
             .push(SdfFilter::new(flow_description));
     }
 
-    // Create structured PDR for uplink traffic detection using builder pattern
     let uplink_pdr = CreatePdrBuilder::new(PdrId::new(params.pdr_id))
         .precedence(Precedence::new(params.precedence))
         .outer_header_removal(OuterHeaderRemoval::new(params.description.unwrap()))
