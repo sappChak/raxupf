@@ -2,7 +2,6 @@ use std::{net::Ipv4Addr, sync::Arc};
 
 use anyhow::Context as _;
 use aya::programs::XdpMode;
-use clap::Parser;
 use log::debug;
 use raxupf::{
     AyaArray, BpfMaps,
@@ -11,12 +10,6 @@ use raxupf::{
     pfcp::{PfcpContext, handle_messages},
 };
 use raxupf_common::{PROG_GTP, PROG_N6};
-
-#[derive(Debug, Parser)]
-struct Opt {
-    #[clap(short, long, default_value = "lo")]
-    iface: String,
-}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -33,16 +26,16 @@ async fn main() -> anyhow::Result<()> {
 
     let gtpu_addr = configuration.gtpu.ipv4_addr.parse::<Ipv4Addr>()?;
     let mut array = AyaArray::try_from(ebpf.take_map("INT_IPS_V4").unwrap())?;
-    array.set(PROG_GTP, gtpu_addr.to_bits(), 0)?;
-    array.set(PROG_N6, gtpu_addr.to_bits(), 0)?;
+    array.set(0, gtpu_addr.to_bits(), 0)?;
+    array.set(1, gtpu_addr.to_bits(), 0)?;
 
     let ctx = PfcpContext::new(Arc::new(maps), &configuration).await?;
     handle_messages(ctx).await?;
 
     let ctrl_c = tokio::signal::ctrl_c();
-    println!("Waiting for Ctrl-C...");
+    println!("waiting for Ctrl-C...");
     ctrl_c.await?;
-    println!("Exiting...");
+    println!("exiting...");
 
     Ok(())
 }

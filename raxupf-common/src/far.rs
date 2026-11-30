@@ -56,15 +56,15 @@ pub struct OuterHeaderCreation {
 #[repr(C)]
 #[derive(Debug, Default, Clone, Copy)]
 pub struct FarInfo {
-    destination_interface: DestinationInterfacePod,
-    action: FarAction,
-    dscp: u8,
-    ohc: OhcFlags,
-    teid: Teid,
-    remote_ipv4: [u8; 4],
-    remote_ipv6: [u8; 16],
-    allocated: PodBool,
-    _pad: [u8; 3],
+    pub destination_interface: DestinationInterfacePod,
+    pub action: FarAction,
+    pub dscp: u8,
+    pub ohc: OhcFlags,
+    pub teid: Teid,
+    pub remote_ipv4: [u8; 4],
+    pub remote_ipv6: [u8; 16],
+    pub allocated: PodBool,
+    pub _pad: [u8; 3],
 }
 
 crate::assert_no_padding!(FarInfo:

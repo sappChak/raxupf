@@ -14,6 +14,10 @@ Rust with the help of the aya crate, in accordance with Release 17 3GPP specific
 - [ ] Implement QoS-based scheduling (priority level);
 - [ ] Implement NAT if deployed inside a container (requires a route on host otherwise);
 
+Running tests:
+```bash
+RUST_LOG=debug APP_ENV=test cargo test -- --no-capture
+```
 ## License
 
 With the exception of eBPF code, `raxupf` is distributed under the terms

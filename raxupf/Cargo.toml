@@ -8,14 +8,16 @@ license.workspace = true
 [dev-dependencies]
 aya-ebpf = { workspace = true }
 aya-log-ebpf = { workspace = true }
+aya = { workspace = true, features = ["test-helpers"] }
 network-types = "0.2"
 etherparse = "0.21"
+nix = { version = "0.32", features = ["net"] }
 
 [dependencies]
 raxupf-common = { path = "../raxupf-common", features = ["user"] }
 
 anyhow = { workspace = true, default-features = true }
-aya = { workspace = true }
+aya = { workspace = true, features = ["test-helpers"] }
 aya-log = { workspace = true }
 env_logger = { workspace = true }
 libc = { workspace = true }

@@ -1,15 +1,15 @@
 pfcp:
-  node_id: 172.20.0.1 
-  local_addr: 172.20.0.1
+  node_id: 127.0.0.1 
+  local_addr: 127.0.0.1 
   local_port: 0
 
 gtpu:
   mode: generic
-  iface: br-open5gs
-  ipv4_addr: 172.20.0.1
+  iface: eth0 
+  ipv4_addr: 127.0.0.1
 
 api:
-  addr: 172.20.0.1
+  addr: 127.0.0.1
   port: 8080
   prefix: "/api/v1/"
 

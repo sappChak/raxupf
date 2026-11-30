@@ -96,7 +96,7 @@ impl PfcpContext {
         }
 
         for (qer_id, qer) in session.qers() {
-            self.maps.insert_qer(*qer_id, *qer)?;
+            self.maps().insert_qer(*qer_id, *qer)?;
         }
 
         for (urr_id, urr) in session.urrs() {
@@ -120,6 +120,10 @@ impl PfcpContext {
         };
 
         Ok(())
+    }
+
+    pub fn maps(&self) -> Arc<dyn StoreRules + Send + Sync> {
+        self.maps.clone()
     }
 
     pub fn socket(&self) -> &UdpSocket {

@@ -1,5 +1,5 @@
 use aya::{maps::ProgramArray, programs::Xdp};
-use log::warn;
+use log::{Log, warn};
 use raxupf_common::{PROG_GTP, PROG_N6};
 
 pub struct LoadResult<'a> {
@@ -59,4 +59,19 @@ pub async fn load_ebpf() -> anyhow::Result<aya::Ebpf> {
         }
     };
     Ok(ebpf)
+}
+
+pub async fn load_ebpf_with_logger<'a>()
+-> anyhow::Result<(aya::Ebpf, aya_log::EbpfLogger<&'a dyn Log>)> {
+    let mut ebpf = aya::Ebpf::load(aya::include_bytes_aligned!(concat!(
+        env!("OUT_DIR"),
+        "/raxupf"
+    )))?;
+    let logger: aya_log::EbpfLogger<&dyn Log> = match aya_log::EbpfLogger::init(&mut ebpf) {
+        Err(e) => {
+            anyhow::bail!("failed to initialize eBPF logger: {e}");
+        }
+        Ok(logger) => logger,
+    };
+    Ok((ebpf, logger))
 }

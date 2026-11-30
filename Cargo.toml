@@ -12,7 +12,8 @@ license = "MIT OR Apache-2.0"
 edition = "2024"
 
 [workspace.dependencies]
-aya = { git = "https://github.com/aya-rs/aya", default-features = false }
+aya = { git = "https://github.com/aya-rs/aya", default-features = false, features =
+["test-helpers"] }
 aya-build = { git = "https://github.com/aya-rs/aya", default-features = false }
 aya-ebpf = { git = "https://github.com/aya-rs/aya", default-features = false }
 aya-log = { git = "https://github.com/aya-rs/aya", default-features = false }

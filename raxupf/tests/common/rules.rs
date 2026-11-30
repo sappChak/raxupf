@@ -5,7 +5,12 @@ use std::{
 
 use raxupf::{helpers::prefix_to_ipv6_mask, rules::pdr::create_pdr_rule, session::PfcpSession};
 use raxupf_common::{
-    SDF_MAP_SIZE, fteid::{FteidPod, Teid}, pdi::{PdiMask, PdiPod, SourceInterfacePod}, pdr::{OhrPod, PdrInfo}, sdf::{IpPod, SdfFilterPod}, ue_ip::UeIpPod,
+    PodBool, SDF_MAP_SIZE,
+    fteid::{FteidPod, Teid},
+    pdi::{PdiMask, PdiPod, SourceInterfacePod},
+    pdr::{OhrPod, PdrInfo},
+    sdf::{IpPod, SdfFilterPod},
+    ue_ip::UeIpPod,
 };
 use rs_pfcp::ie::source_interface::SourceInterfaceValue;
 
@@ -49,7 +54,7 @@ async fn session_contains_correct_ul_pdr() -> anyhow::Result<()> {
         source_interface: SourceInterfacePod::ACCESS,
         fteid: FteidPod::new(
             Teid::new(0x500a),
-            smf_ipv4.to_bits(),
+            smf_ipv4.octets(),
             Ipv6Addr::UNSPECIFIED.octets(),
             true,
             false,
@@ -61,7 +66,7 @@ async fn session_contains_correct_ul_pdr() -> anyhow::Result<()> {
         precedence: 65535,
         outer_header_removal: OhrPod::GTPU_UDP_IP,
         pdi: expected_pdi,
-        allocated: true,
+        allocated: PodBool::TRUE,
         ..Default::default()
     };
 
@@ -92,7 +97,7 @@ async fn session_contains_correct_ul_pdr() -> anyhow::Result<()> {
             Ipv6Addr::from_str("ff02::2")?.to_bits(),
             prefix_to_ipv6_mask(128)?,
         ),
-        allocated: true,
+        allocated: PodBool::TRUE,
         ..Default::default()
     };
     let mut expected_sdfs = [SdfFilterPod::default(); SDF_MAP_SIZE];
@@ -102,7 +107,7 @@ async fn session_contains_correct_ul_pdr() -> anyhow::Result<()> {
         source_interface: SourceInterfacePod::CP_FUNCTION,
         fteid: FteidPod::new(
             Teid::new(0x500a),
-            smf_ipv4.to_bits(),
+            smf_ipv4.octets(),
             Ipv6Addr::UNSPECIFIED.octets(),
             true,
             false,
@@ -115,7 +120,7 @@ async fn session_contains_correct_ul_pdr() -> anyhow::Result<()> {
         precedence: 255,
         outer_header_removal: OhrPod::GTPU_UDP_IP,
         pdi: expected_pdi,
-        allocated: true,
+        allocated: PodBool::TRUE,
         ..Default::default()
     };
 
@@ -173,7 +178,7 @@ async fn session_contains_correct_dl_pdr() -> anyhow::Result<()> {
         precedence: 65535,
         outer_header_removal: OhrPod::none(),
         pdi: expected_pdi,
-        allocated: true,
+        allocated: PodBool::TRUE,
         ..Default::default()
     };
 

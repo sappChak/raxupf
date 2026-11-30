@@ -1,6 +1,5 @@
 use std::sync::Mutex;
 
-use aya::Ebpf;
 use raxupf_common::{PDR_MAP_SIZE, far::FarInfo, pdr::PdrInfo, qer::QerInfo, urr::UrrInfo};
 
 pub mod association;
@@ -95,7 +94,7 @@ pub struct BpfMaps {
 }
 
 impl BpfMaps {
-    pub fn new(ebpf: &mut Ebpf) -> anyhow::Result<Self> {
+    pub fn new(ebpf: &mut aya::Ebpf) -> anyhow::Result<Self> {
         let ul_pdr_map = AyaHashMap::try_from(ebpf.take_map("UL_PDR_MAP").unwrap())?;
         let dl_pdr_map_v4 = AyaHashMap::try_from(ebpf.take_map("DL_PDR_MAP_V4").unwrap())?;
         let dl_pdr_map_v6 = AyaHashMap::try_from(ebpf.take_map("DL_PDR_MAP_V6").unwrap())?;
