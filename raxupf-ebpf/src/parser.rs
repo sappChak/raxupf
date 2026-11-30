@@ -1,13 +1,13 @@
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use aya_ebpf::programs::XdpContext;
-use aya_log_ebpf::error;
+use aya_log_ebpf::{debug, error};
 use network_types::ip::IpProto;
 use raxupf_common::{
     fteid::{FteidPod, Teid},
     gtpu::{
-        DLPduSession, GTP_PROTOCOL_TYPE, GTP_VERSION, GtpuExtensionType, GtpuHdr, GtpuMessageType,
-        GtpuOptFields, ULPduSession,
+        DL_PDU_TYPE, DLPduSession, GTP_PROTOCOL_TYPE, GTP_VERSION, GtpuExtensionType, GtpuHdr,
+        GtpuMessageType, GtpuOptFields, UL_PDU_TYPE, ULPduSession,
     },
 };
 
@@ -122,13 +122,18 @@ impl ParsedPorts {
 #[derive(Debug)]
 pub struct ParsedGtp {
     pub gtpu: ParsedGtpu,
-    pub psc: ParsedPsc,
+    pub psc: Option<ParsedPsc>,
     pub ip: ParsedIp,
     pub ports: Option<ParsedPorts>, // it's Option because of ICMP
 }
 
 impl ParsedGtp {
-    pub fn new(gtpu: ParsedGtpu, psc: ParsedPsc, ip: ParsedIp, ports: Option<ParsedPorts>) -> Self {
+    pub fn new(
+        gtpu: ParsedGtpu,
+        psc: Option<ParsedPsc>,
+        ip: ParsedIp,
+        ports: Option<ParsedPorts>,
+    ) -> Self {
         Self {
             gtpu,
             psc,
@@ -219,7 +224,16 @@ pub fn parse_gtp(
     offset: usize,
 ) -> Result<(ParsedGtp, usize), ()> {
     let (parsed_gtpu, offset) = parse_gtpu_header(ctx, upf_ip, offset)?;
-    let (parsed_psc, offset) = parse_pdu_session_container(ctx, offset)?;
+    // TODO: handle GTP-U messages
+    let (parsed_psc, offset) = if parsed_gtpu.has_extension_header {
+        let (parsed_psc, offset) = parse_pdu_session_container(ctx, offset)?;
+        (Some(parsed_psc), offset)
+    } else {
+        (None, offset)
+    };
+
+    debug!(ctx, "current offset is: {}", offset);
+    debug!(ctx, "packet len: {}", ctx.data_end() - ctx.data());
 
     let (parsed_ip, offset) = parse_ip_header(ctx, offset)?;
     let (parsed_ports, offset) = unsafe { parse_l4_header(ctx, parsed_ip.proto(), offset)? };
@@ -232,44 +246,43 @@ pub fn parse_pdu_session_container(
     ctx: &XdpContext,
     mut offset: usize,
 ) -> Result<(ParsedPsc, usize), ()> {
-    let gtpu_opt: &GtpuOptFields = unsafe { &*ptr_at(ctx, offset)? };
+    let gtpu_opt = unsafe { &*ptr_at::<GtpuOptFields>(ctx, offset)? };
     let mut exth_type = gtpu_opt.next_extension_header_type();
 
     let (mut ext_tot_len, mut qfi) = (0, None);
     offset += GtpuOptFields::LEN;
-    let mut additional_offset = offset;
+    let mut start = offset;
+    let mut no_more = false;
+
     for _ in 0..MAX_EXT_HDRS {
         if let Ok(GtpuExtensionType::NoMoreExtensions) = exth_type {
+            no_more = true;
             break;
         }
+        let l = unsafe { *ptr_at::<u8>(ctx, start)? }; // the size of extension block in words
+        let ext_hdr_length: usize = l as usize * 4;
 
-        let n: u8 = unsafe { *ptr_at(ctx, additional_offset)? }; // the size of extension block in words
-        let ext_hdr_length: usize = n as usize * 4;
-
-        if ctx.data() + additional_offset + ext_hdr_length > ctx.data_end() {
+        if ext_hdr_length == 0 {
+            error!(ctx, "invalid extension header length");
             return Err(());
         }
 
         ext_tot_len += ext_hdr_length;
-        additional_offset += 1; // ext hdr length field is 1 byte long
         match exth_type {
             Ok(GtpuExtensionType::PduSessionContainer) => {
-                // TODO: use enum instead of magic numbers
-                let pdu_type = unsafe { *ptr_at::<u8>(ctx, additional_offset)? } >> 4; // PDU type field goes first
-
+                let pdu_type = unsafe { *ptr_at::<u8>(ctx, start + 1)? } >> 4;
                 match pdu_type {
-                    0 => {
-                        let dl_pdu: &DLPduSession = unsafe { &*ptr_at(ctx, additional_offset)? };
+                    DL_PDU_TYPE => {
+                        let dl_pdu = unsafe { &*ptr_at::<DLPduSession>(ctx, start + 1)? };
                         qfi = Some(dl_pdu.qfi());
-                        additional_offset += DLPduSession::LEN;
                     }
-                    1 => {
-                        let ul_pdu: &ULPduSession = unsafe { &*ptr_at(ctx, additional_offset)? };
+                    UL_PDU_TYPE => {
+                        let ul_pdu = unsafe { &*ptr_at::<ULPduSession>(ctx, start + 1)? };
                         qfi = Some(ul_pdu.qfi());
-                        additional_offset += ULPduSession::LEN;
                     }
                     _ => {
-                        break;
+                        error!(ctx, "unsupported pdu type: {}", pdu_type);
+                        return Err(());
                     }
                 }
             }
@@ -280,20 +293,30 @@ pub fn parse_pdu_session_container(
                 // TODO: handle comprehensive bits
             }
         }
-        let next_ext_hdr_type = unsafe { *ptr_at::<u8>(ctx, additional_offset)? };
+        start += ext_hdr_length;
+
+        // TODO: figure out something more robust than black_box
+        let next_ext_hdr_type = unsafe { *ptr_at::<u8>(ctx, core::hint::black_box(start - 1))? };
         exth_type = GtpuExtensionType::try_from(next_ext_hdr_type);
+    }
+
+    if !no_more {
+        error!(ctx, "haven't seen no more extension gtpu type");
+        return Err(());
     }
 
     let qfi = if let Some(qfi) = qfi {
         qfi
     } else {
-        error!(ctx, "no QFI while parsing psc");
+        error!(ctx, "no qfi while parsing pdu session container");
         return Err(());
     };
+    debug!(
+        ctx,
+        "parsed pdu session container: ext_tot_len={}, qfi={}", ext_tot_len, qfi
+    );
     let parsed_psc = ParsedPsc { ext_tot_len, qfi };
-    let offset = offset + ext_tot_len;
-
-    Ok((parsed_psc, offset))
+    Ok((parsed_psc, start))
 }
 
 #[inline(always)]
