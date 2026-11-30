@@ -72,15 +72,13 @@ fn ue_ip_matches(pdi: &PdiPod, ue_ip: &IpAddr) -> bool {
     }
     match ue_ip {
         IpAddr::V4(ue_ipv4) => {
-            if pdi.ue_ip_address().is_v4()
-                && pdi.ue_ip_address().ipv4_address() != ue_ipv4.octets()
+            if pdi.ue_ip_address().is_v4() && pdi.ue_ip_address().ipv4_address() != ue_ipv4.octets()
             {
                 return false;
             }
         }
         IpAddr::V6(ue_ipv6) => {
-            if pdi.ue_ip_address().is_v6()
-                && pdi.ue_ip_address().ipv6_address() != ue_ipv6.octets()
+            if pdi.ue_ip_address().is_v6() && pdi.ue_ip_address().ipv6_address() != ue_ipv6.octets()
             {
                 return false;
             }
@@ -140,6 +138,7 @@ pub fn process_pdrs(
             continue; // iterate over all PDRs to see whether at least one matches
         }
         let is_uplink = is_uplink(&pdi);
+        debug!(ctx, "matched pdr: {}", pdr.pdr_id(), is_uplink);
 
         let far = match unsafe { FAR_MAP.get(pdr.far_id()) } {
             Some(far) => {

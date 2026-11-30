@@ -92,6 +92,7 @@ pub fn u128_to_u324(x: u128) -> [u32; 4] {
 #[inline(always)]
 pub fn determine_ip_version(ctx: &XdpContext, offset: usize) -> Result<IpHdr, ()> {
     let version = unsafe { *ptr_at::<u8>(ctx, offset)? } >> 4;
+    debug!(ctx, "determine_ip_version: version: {}", version);
     match version {
         V4 => {
             let ipv4_hdr = unsafe { *ptr_at::<Ipv4Hdr>(ctx, offset)? };
@@ -134,6 +135,10 @@ pub fn parse_ip_header(ctx: &XdpContext, offset: usize) -> Result<(ParsedIp, usi
             offset + Ipv6Hdr::LEN,
         ),
     };
+    debug!(
+        ctx,
+        "parsed ip header: src: {:i}, dst: {:i}, tot_len: {}", src_ip, dst_ip, tot_len
+    );
     Ok((ParsedIp::new(src_ip, dst_ip, proto, tot_len), offset))
 }
 
@@ -147,6 +152,12 @@ pub unsafe fn parse_l4_header(
         IpProto::Udp => {
             let udph = ptr_at::<UdpHdr>(ctx, offset)?;
             let ports = unsafe { ParsedPorts::new((*udph).src_port(), (*udph).dst_port()) };
+            debug!(
+                ctx,
+                "parsed udp header: src port: {}, dst port: {}",
+                ports.src_port(),
+                ports.dst_port()
+            );
             Ok((Some(ports), offset + UdpHdr::LEN))
         }
         IpProto::Tcp => {
@@ -227,12 +238,12 @@ pub fn get_fib_macs(
     proto: IpProto,
     tot_len: u16,
     ingress_ifindex: u32,
-) -> Option<FibMacs> {
+) -> Result<FibMacs, u32> {
     let mut fib: bpf_fib_lookup = unsafe { core::mem::zeroed() };
 
     let rc = match (src_ip, dst_ip) {
         (IpAddr::V4(src_ipv4), IpAddr::V4(dst_ipv4)) => {
-            // // lookup requires network order for IP addresses
+            // lookup requires network order for IP addresses
             let src_ip = u32::to_be(src_ipv4.to_bits());
             let dst_ip = u32::to_be(dst_ipv4.to_bits());
             do_fib_lookup(
@@ -258,22 +269,26 @@ pub fn get_fib_macs(
                 ingress_ifindex,
             )
         }
-        _ => return None,
+        _ => return Err(xdp_action::XDP_DROP),
     };
 
     if rc < 0 {
-        return None;
+        return Err(xdp_action::XDP_DROP);
     }
 
     match rc as u32 {
         BPF_FIB_LKUP_RET_SUCCESS => {}
         BPF_FIB_LKUP_RET_NO_NEIGH => {
-            // TODO: do something with NO_NEIGH
+            debug!(
+                ctx,
+                "fib lookup returned no neighbor, passing packet to kernel"
+            );
+            return Err(xdp_action::XDP_PASS);
         }
-        _ => return None,
+        _ => return Err(xdp_action::XDP_DROP),
     }
 
-    Some(FibMacs::new(fib.smac, fib.dmac, fib.ifindex))
+    Ok(FibMacs::new(fib.smac, fib.dmac, fib.ifindex))
 }
 
 #[inline(always)]
@@ -295,32 +310,36 @@ pub fn route_packet_l2(
 ) -> Result<u32, ()> {
     debug!(
         ctx,
-        "routing packet {:i} -> {:i} with tot len {}", *src_ip, *dst_ip, tot_len
+        "routing packet {:i} -> {:i}, ingress ifindex: {}, tot len: {}",
+        *src_ip,
+        *dst_ip,
+        ingress_ifindex,
+        tot_len
     );
 
     let ethh = ptr_at_mut::<EthHdr>(ctx, 0)?;
 
     let fib = match get_fib_macs(ctx, src_ip, dst_ip, proto, tot_len, ingress_ifindex) {
-        Some(fib) => fib,
-        None => return Ok(xdp_action::XDP_PASS),
+        Ok(fib) => fib,
+        Err(code) => return Ok(code),
     };
 
     debug!(
         ctx,
-        "fib success result: src mac: {:mac} -> dst mac: {:mac}",
+        "fib success result: src mac: {:mac} -> dst mac: {:mac}, nexthop ifindex: {}",
         fib.src_mac(),
-        fib.dst_mac()
+        fib.dst_mac(),
+        fib.ifindex()
     );
 
-    unsafe {
-        rewrite_macs(
-            (*ethh).src_addr.as_mut_ptr() as *mut [u8; 6],
-            (*ethh).dst_addr.as_mut_ptr() as *mut [u8; 6],
-            fib,
-        );
-    }
-    if fib.ifindex() as usize == ctx.ingress_ifindex() {
-        debug!(ctx, "ifindex from fib is the same, xdp_tx'ing packet");
+    if ingress_ifindex == fib.ifindex() {
+        unsafe {
+            rewrite_macs(
+                (*ethh).src_addr.as_mut_ptr() as *mut [u8; 6],
+                (*ethh).dst_addr.as_mut_ptr() as *mut [u8; 6],
+                fib,
+            );
+        }
         return Ok(xdp_action::XDP_TX);
     }
 
