@@ -47,8 +47,8 @@ pub fn ptr_at_mut<T>(ctx: &XdpContext, offset: usize) -> Result<*mut T, ()> {
 }
 
 #[inline(always)]
-pub unsafe fn ipv4_csum(iph: *mut u32, len: u32) -> u16 {
-    let csum = unsafe { bpf_csum_diff(core::ptr::null_mut::<u32>(), 0, iph, len, 0) } as u64;
+pub unsafe fn calculate_checksum(ptr: *mut u32, len: u32, prev: u32) -> u16 {
+    let csum = unsafe { bpf_csum_diff(core::ptr::null_mut::<u32>(), 0, ptr, len, prev) } as u64;
     csum_fold_u64(csum)
 }
 
@@ -59,10 +59,11 @@ fn csum_add(csum: u32, addend: u32) -> u32 {
 }
 
 #[inline(always)]
-fn csum_fold_u32(mut csum: u32) -> u16 {
-    csum = (csum & 0xffff).wrapping_add(csum >> 16);
-    csum = (csum & 0xffff).wrapping_add(csum >> 16);
-    !(csum as u16)
+fn csum_fold_u32(mut sum: u32) -> u16 {
+    for _ in 0..2 {
+        sum = (sum & 0xffff).wrapping_add(sum >> 16);
+    }
+    !(sum as u16)
 }
 
 #[inline(always)]
@@ -82,17 +83,17 @@ pub fn csum_replace4(csum: u32, from: u32, to: u32) -> u16 {
 #[inline(always)]
 pub fn u128_to_u324(x: u128) -> [u32; 4] {
     [
-        (x >> 96) as u32,
-        (x >> 64) as u32,
-        (x >> 32) as u32,
-        x as u32,
+        u32::to_be((x >> 96) as u32),
+        u32::to_be((x >> 64) as u32),
+        u32::to_be((x >> 32) as u32),
+        u32::to_be(x as u32),
     ]
 }
 
 #[inline(always)]
 pub fn determine_ip_version(ctx: &XdpContext, offset: usize) -> Result<IpHdr, ()> {
     let version = unsafe { *ptr_at::<u8>(ctx, offset)? } >> 4;
-    debug!(ctx, "determine_ip_version: version: {}", version);
+    debug!(ctx, "ip version: {}", version);
     match version {
         V4 => {
             let ipv4_hdr = unsafe { *ptr_at::<Ipv4Hdr>(ctx, offset)? };
