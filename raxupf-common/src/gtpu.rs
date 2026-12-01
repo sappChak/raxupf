@@ -571,13 +571,7 @@ mod tests {
     use core::mem;
 
     use super::*;
-
-    /// View any `#[repr(C)]` header as the raw bytes that would go on the wire.
-    fn as_bytes<T>(hdr: &T) -> &[u8] {
-        // SAFETY: all headers in this module consist only of `u8`/`[u8; N]`
-        // fields, so there is no padding and every byte is initialized.
-        unsafe { core::slice::from_raw_parts(hdr as *const T as *const u8, mem::size_of::<T>()) }
-    }
+    use crate::helpers::bytes_of;
 
     fn gtpu_hdr() -> GtpuHdr {
         GtpuHdr {
@@ -905,7 +899,7 @@ mod tests {
 
         // 0x34 = Version 1, PT 1, E 1; 0xFF = G-PDU
         assert_eq!(
-            as_bytes(&hdr),
+            bytes_of(&hdr),
             &[0x34, 0xFF, 0x00, 0x54, 0x00, 0x00, 0xa5, 0x16]
         );
     }
@@ -1225,7 +1219,7 @@ mod tests {
         ext.set_next_extension_header(GtpuExtensionType::NoMoreExtensions.into());
 
         // Length 1, DL PDU type 0 with no flags, QFI 9, no more extensions
-        assert_eq!(as_bytes(&ext), &[0x01, 0x00, 0x09, 0x00]);
+        assert_eq!(bytes_of(&ext), &[0x01, 0x00, 0x09, 0x00]);
     }
 
     // ---------------------------------------------------------------------

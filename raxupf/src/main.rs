@@ -9,7 +9,6 @@ use raxupf::{
     loader::{load_ebpf, load_xdp_progs},
     pfcp::{PfcpContext, handle_messages},
 };
-use raxupf_common::{PROG_GTP, PROG_N6};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

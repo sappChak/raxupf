@@ -13,7 +13,7 @@ use raxupf_common::gtpu::{
     OUTER_HDRS_LEN_SUM,
 };
 
-use crate::helpers::{csum_replace4, ipv4_csum, ptr_at, ptr_at_mut};
+use crate::helpers::{calculate_checksum, csum_replace4, ptr_at, ptr_at_mut};
 
 pub struct AdjustResult {
     pub src_ip: IpAddr,
@@ -55,6 +55,14 @@ pub fn encapsulate_into_gtpu(
     // All L3+ outer headers + old IP header is the new IP header length
     let niph_len = (OUTER_HDRS_LEN_SUM as u16) + oiph_len;
     initialize_ipv4_header(iph, src_addr, dst_addr, IpProto::Udp, dscp, niph_len);
+    let csum = unsafe {
+        calculate_checksum(
+            iph as *mut Ipv4Hdr as *mut u32,
+            core::mem::size_of::<Ipv4Hdr>() as u32,
+            0,
+        )
+    };
+    iph.set_checksum(csum);
 
     let udph: &mut UdpHdr = unsafe { &mut *ptr_at_mut(ctx, EthHdr::LEN + Ipv4Hdr::LEN)? };
     // GTP-U header + old IP header is the UDP payload
@@ -78,14 +86,6 @@ pub fn encapsulate_into_gtpu(
         )?
     };
     initialize_dl_pdu_container(pduh, qfi)?;
-
-    let csum = unsafe {
-        ipv4_csum(
-            iph as *mut Ipv4Hdr as *mut u32,
-            core::mem::size_of::<Ipv4Hdr>() as u32,
-        )
-    };
-    iph.set_checksum(csum);
 
     let res = AdjustResult {
         src_ip: IpAddr::V4(iph.src_addr()),
@@ -202,7 +202,7 @@ fn initialize_udp_header(udph: &mut UdpHdr, src_port: u16, dst_port: u16, len: u
     udph.set_src_port(src_port);
     udph.set_dst_port(dst_port);
     udph.set_len(len);
-    udph.set_checksum(0); // TODO: calculate checksum
+    udph.set_checksum(0);
 }
 
 #[inline(always)]
