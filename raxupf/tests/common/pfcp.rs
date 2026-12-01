@@ -43,11 +43,9 @@ use rs_pfcp::{
 };
 
 use crate::{
-    common::spawn_cp_test_setup,
-    helpers::{
+    common::spawn_cp_test_setup, helpers::{
         CreatePdrParams, create_downlink_pdr, create_uplink_pdr, dl_pdr_params, ul_pdr_params,
-    },
-    topology::{CP_TEID, DNN, GNB_IP, PFCP_PORT, SMF_IP, SMF_NODE_ID, SMF_SEID},
+    }, topology::{CP_TEID, DL_TEID, DNN, GNB_IP, PFCP_PORT, SMF_IP, SMF_NODE_ID, SMF_SEID},
 };
 
 #[tokio::test]
@@ -211,7 +209,7 @@ async fn basic_pfcp_lifecycle_succeeds() -> anyhow::Result<()> {
                     ),
                 )
                 .with_network_instance(NetworkInstance::new(DNN))
-                .with_outer_header_creation(OuterHeaderCreation::gtpu_ipv4(1, GNB_IP))
+                .with_outer_header_creation(OuterHeaderCreation::gtpu_ipv4(DL_TEID, GNB_IP))
                 .with_three_gpp_interface_type(ThreeGppInterfaceTypeIe::new(
                     ThreeGppInterfaceType::N3,
                 )),

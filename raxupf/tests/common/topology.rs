@@ -28,6 +28,7 @@ pub const SMF_SEID: u64 = 0x3a5;
 pub const DNN: &str = "internet";
 
 pub const UL_TEID: u32 = 0x1234;
-pub const CP_TEID: u32 = 0x5678;
+pub const DL_TEID: u32 = 0x5678;
+pub const CP_TEID: u32 = 0x7777;
 
 pub const IPV4_TTL: u8 = 64;

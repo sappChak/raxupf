@@ -9,6 +9,7 @@ use raxupf_common::{
     far::{DestinationInterfacePod, FarAction, FarInfo},
     fteid::{FteidPod, Teid},
     gtpu::{GTPU_PORT, GtpuHdr, GtpuOptFields, GtpuULPduExtensionHdr, OUTER_HDRS_LEN_SUM},
+    helpers::bytes_of,
     pdi::{PdiMask, PdiPod, SourceInterfacePod},
     pdr::{OhrPod, PdrInfo},
 };
@@ -22,18 +23,13 @@ use crate::{
     },
 };
 
-fn bytes_of<T: Sized>(val: &T) -> &[u8] {
-    let size = mem::size_of::<T>();
-    unsafe { core::slice::from_raw_parts(core::ptr::from_ref::<T>(val).cast::<u8>(), size) }
-}
-
 fn fold_csum(mut sum: u32) -> u16 {
     sum = (sum & 0xffff).wrapping_add(sum >> 16);
     sum = (sum & 0xffff).wrapping_add(sum >> 16);
     (!sum) as u16
 }
 
-fn calculate_checksum(bytes: &[u8]) -> u16 {
+pub fn calculate_checksum(bytes: &[u8]) -> u16 {
     let (pairs, remainder) = bytes.as_chunks::<2>();
     let mut sum = pairs
         .iter()
@@ -50,7 +46,7 @@ async fn prepare_ul_ctx(maps: Arc<dyn StoreRules + Send + Sync>) -> anyhow::Resu
     let mut pdrs = [PdrInfo::default(); PDR_MAP_SIZE];
     let far_id = 2;
 
-    let expected_pdi = PdiPod {
+    let uplink_pdi = PdiPod {
         pdi_mask: PdiMask::F_TEID,
         source_interface: SourceInterfacePod::ACCESS,
         fteid: FteidPod::new(
@@ -62,26 +58,26 @@ async fn prepare_ul_ctx(maps: Arc<dyn StoreRules + Send + Sync>) -> anyhow::Resu
         ),
         ..Default::default()
     };
-    let expected_pdr = PdrInfo {
+    let uplink_pdr = PdrInfo {
         pdr_id: params.pdr_id,
         precedence: params.precedence,
         outer_header_removal: OhrPod::GTPU_UDP_IP,
-        pdi: expected_pdi,
+        pdi: uplink_pdi,
         allocated: PodBool::TRUE,
         far_id,
         ..Default::default()
     };
 
-    pdrs[0] = expected_pdr;
+    pdrs[0] = uplink_pdr;
     maps.insert_ul_pdrs(UL_TEID, pdrs)?;
 
-    let far = FarInfo {
+    let uplink_far = FarInfo {
         destination_interface: DestinationInterfacePod::CORE,
         action: FarAction::FORW,
         allocated: PodBool::TRUE,
         ..Default::default()
     };
-    maps.insert_far(far_id, far)?;
+    maps.insert_far(far_id, uplink_far)?;
     Ok(())
 }
 
@@ -137,7 +133,7 @@ fn outer_ipv4_udp_gtpu(inner_ipv4: &[u8]) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn returns_tx_for_valid_session_packet() -> anyhow::Result<()> {
+async fn returns_tx_for_valid_n3_packet() -> anyhow::Result<()> {
     let _ = env_logger::builder().is_test(true).try_init();
     let (mut ebpf, mut logger) = load_ebpf_with_logger().await?;
     let test_setup = spawn_dataplane_test_setup(&mut ebpf).await?;
@@ -147,7 +143,7 @@ async fn returns_tx_for_valid_session_packet() -> anyhow::Result<()> {
 
     prepare_ul_ctx(maps).await?;
 
-    let packet_in = outer_ipv4_udp_gtpu(&inner_ipv4_upd(b"hello world"));
+    let packet_in = outer_ipv4_udp_gtpu(&inner_ipv4_upd(b"hello"));
 
     let mut binding = test_setup.xdp.unwrap();
     let xdp_prog = binding.xdp_prog();
