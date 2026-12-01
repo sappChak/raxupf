@@ -10,6 +10,7 @@ pub mod qer;
 pub mod sdf;
 pub mod ue_ip;
 pub mod urr;
+pub mod helpers;
 
 pub const FAR_MAP_SIZE: usize = 10;
 pub const QER_MAP_SIZE: usize = 10;

@@ -2,7 +2,7 @@ use std::{mem, net::Ipv6Addr, sync::Arc};
 
 use aya::{TestRun, TestRunOptions};
 use aya_ebpf::bindings::xdp_action;
-use etherparse::PacketBuilder;
+use etherparse::{Ethernet2Header, PacketBuilder};
 use raxupf::{StoreRules, loader::load_ebpf_with_logger};
 use raxupf_common::{
     PDR_MAP_SIZE, PodBool,
@@ -17,13 +17,32 @@ use crate::{
     common::spawn_dataplane_test_setup,
     helpers::ul_pdr_params,
     topology::{
-        DN_IP, DN_UDP_PORT, GNB_IP, GNB_MAC, IPV4_TTL, UE_IP, UE_UDP_PORT, UL_TEID, UPF_IP, UPF_MAC,
+        DN_IP, DN_MAC, DN_UDP_PORT, GNB_IP, GNB_MAC, IPV4_TTL, UE_IP, UE_UDP_PORT, UL_TEID, UPF_IP,
+        UPF_MAC,
     },
 };
 
 fn bytes_of<T: Sized>(val: &T) -> &[u8] {
-    let size = size_of::<T>();
+    let size = mem::size_of::<T>();
     unsafe { core::slice::from_raw_parts(core::ptr::from_ref::<T>(val).cast::<u8>(), size) }
+}
+
+fn fold_csum(mut sum: u32) -> u16 {
+    sum = (sum & 0xffff).wrapping_add(sum >> 16);
+    sum = (sum & 0xffff).wrapping_add(sum >> 16);
+    (!sum) as u16
+}
+
+fn calculate_checksum(bytes: &[u8]) -> u16 {
+    let (pairs, remainder) = bytes.as_chunks::<2>();
+    let mut sum = pairs
+        .iter()
+        .map(|p| u16::from_be_bytes(*p) as u32)
+        .sum::<u32>();
+    if let [rest] = remainder {
+        sum += u16::from_be_bytes([*rest, 0]) as u32;
+    };
+    fold_csum(sum)
 }
 
 async fn prepare_ul_ctx(maps: Arc<dyn StoreRules + Send + Sync>) -> anyhow::Result<()> {
@@ -178,6 +197,21 @@ async fn returns_tx_for_valid_session_packet() -> anyhow::Result<()> {
     logger.flush();
 
     assert_eq!(result.return_value, xdp_action::XDP_TX);
+
+    let ethh = etherparse::Ethernet2HeaderSlice::from_slice(&packet_out)?;
+    assert_eq!(ethh.source(), UPF_MAC);
+    assert_eq!(ethh.destination(), DN_MAC);
+
+    let iph = etherparse::Ipv4HeaderSlice::from_slice(&packet_out[Ethernet2Header::LEN..])?;
+    assert_eq!(iph.source_addr(), UE_IP);
+    assert_eq!(iph.destination_addr(), DN_IP);
+    assert!(calculate_checksum(iph.slice()) == 0);
+
+    let udph = etherparse::UdpHeaderSlice::from_slice(
+        &packet_out[Ethernet2Header::LEN + iph.slice().len()..],
+    )?;
+    assert_eq!(udph.source_port(), UE_UDP_PORT);
+    assert_eq!(udph.destination_port(), DN_UDP_PORT);
 
     Ok(())
 }
