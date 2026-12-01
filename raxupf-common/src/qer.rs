@@ -57,14 +57,14 @@ crate::assert_no_padding!(Gbr: u64, u64);
 #[repr(C)]
 #[derive(Debug, Default, Clone, Copy)]
 pub struct QerInfo {
-    mbr: Mbr,
-    gbr: Gbr,
-    dl_gate_status: GateStatus,
-    ul_gate_status: GateStatus,
-    qfi: u8,
-    has_qfi: PodBool,
-    allocated: PodBool,
-    _pad: [u8; 3],
+    pub mbr: Mbr,
+    pub gbr: Gbr,
+    pub dl_gate_status: GateStatus,
+    pub ul_gate_status: GateStatus,
+    pub qfi: u8,
+    pub has_qfi: PodBool,
+    pub allocated: PodBool,
+    pub _pad: [u8; 3],
 }
 
 crate::assert_no_padding!(QerInfo:
