@@ -101,7 +101,8 @@ chooses which ones start (`ueransim` by default). Override it per command:
 
 ```sh
 docker compose up -d --build                                          # UERANSIM (default)
-COMPOSE_PROFILES=packetrusher docker compose up -d --build            # PacketRusher only
+COMPOSE_PROFILES=packetrusher,eupf docker compose up -d --build            # PacketRusher only
+COMPOSE_PROFILES=packetrusher,raxupf docker compose up -d --build     # PacketRusher + raxupf 
 COMPOSE_PROFILES=ueransim,packetrusher docker compose up -d --build   # both
 docker compose ps
 ```

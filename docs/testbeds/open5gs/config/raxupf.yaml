@@ -1,0 +1,18 @@
+pfcp:
+  node_id: 172.20.0.130 
+  local_addr: 172.20.0.130
+  local_port: 8805
+
+gtpu:
+  mode: skb
+  iface: eth0 
+  ipv4_addr: 172.20.0.130
+
+api:
+  addr: 172.20.0.130
+  port: 8080
+  prefix: "/api/v1/"
+
+logger: 
+  name: raxupf
+  level: debug

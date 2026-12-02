@@ -190,22 +190,44 @@ services:
         aliases:
           - amf.${DOMAIN}
 
+  # upf:
+  #   profiles: [eupf]
+  #   image: ${EUPF_IMAGE}
+  #   container_name: upf
+  #   privileged: true
+  #   ulimits:
+  #     memlock: -1
+  #   environment:
+  #     GIN_MODE: release
+  #   volumes:
+  #     - /sys/fs/bpf:/sys/fs/bpf
+  #     - ./config/eupf.yaml:/config.yml:ro
+  #   sysctls:
+  #     - net.ipv4.conf.all.forwarding=1
+  #   ports:
+  #     - ${UPF_API_PORT}:8081
+  #     - ${UPF_METRICS_PORT}:9090
+  #   restart: unless-stopped
+  #   networks:
+  #     core:
+  #       ipv4_address: ${UPF_IPV4_ADDRESS}
+  #       mac_address: 02:42:ac:14:00:82   # fixed: see the networks section
+  #       aliases:
+  #         - upf.${DOMAIN}
+
   upf:
-    image: ${EUPF_IMAGE}
+    image: ${RAXUPF_IMAGE}
     container_name: upf
     privileged: true
     ulimits:
       memlock: -1
     environment:
-      GIN_MODE: release
+      RUST_LOG: debug
     volumes:
       - /sys/fs/bpf:/sys/fs/bpf
-      - ./config/eupf.yaml:/config.yml:ro
+      - ./config/raxupf.yaml:/config/local.yaml:ro
     sysctls:
       - net.ipv4.conf.all.forwarding=1
-    ports:
-      - ${UPF_API_PORT}:8081
-      - ${UPF_METRICS_PORT}:9090
     restart: unless-stopped
     networks:
       core:
@@ -273,9 +295,6 @@ services:
         mac_address: 02:42:ac:14:00:a0   # fixed: see the networks section
 
   # Data network host (N6 peer). Routes the UE pool back through the UPF.
-  # TX checksum offload is disabled: on veth it leaves TCP/UDP checksums for the
-  # "hardware" to fill in, and a generic-XDP UPF encapsulates them into GTP-U
-  # unfinished, so the UE drops all downlink TCP/UDP (ICMP still works).
   dn:
     build: ./dn
     image: raxupf-dn:latest
