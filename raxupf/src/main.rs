@@ -10,6 +10,14 @@ use raxupf::{
     pfcp::{PfcpContext, handle_messages},
 };
 
+fn parse_xdp_mode(mode: &str) -> anyhow::Result<XdpMode> {
+    match mode {
+        "skb" => Ok(XdpMode::Skb),
+        "driver" => Ok(XdpMode::Driver),
+        _ => anyhow::bail!("invalid mode, use either 'skb' or 'native'"),
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let configuration = get_configuration()?;
@@ -19,7 +27,7 @@ async fn main() -> anyhow::Result<()> {
 
     let mut ebpf = load_ebpf().await?;
     let mut load_result = load_xdp_progs(&mut ebpf)?;
-    load_result.xdp_prog().attach(&configuration.gtpu.iface, XdpMode::default())
+    load_result.xdp_prog().attach(&configuration.gtpu.iface, parse_xdp_mode(&configuration.gtpu.mode)?)
         .context("failed to attach the XDP program with default mode - try changing XdpMode::default() to XdpMode::Skb")?;
     let maps = BpfMaps::new(&mut ebpf)?;
 

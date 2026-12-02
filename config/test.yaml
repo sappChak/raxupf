@@ -4,7 +4,7 @@ pfcp:
   local_port: 0
 
 gtpu:
-  mode: generic
+  mode: skb
   iface: eth0 
   ipv4_addr: 172.20.0.130
 

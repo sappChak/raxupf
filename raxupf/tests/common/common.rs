@@ -114,7 +114,7 @@ fn load_test_configuration() -> Configuration {
     assert_eq!(configuration.pfcp.local_addr, upf_ip);
     assert_eq!(configuration.gtpu.ipv4_addr, upf_ip);
     assert_eq!(configuration.gtpu.iface, N3_IFACE);
-    assert_eq!(configuration.gtpu.mode, "generic");
+    assert_eq!(configuration.gtpu.mode, "skb");
 
     configuration
 }
