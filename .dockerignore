@@ -1,1 +1,9 @@
-.gitignore
+target/
+**/target/
+.git/
+.github/
+.idea/
+.vscode/
+*.md
+Dockerfile
+.dockerignore
