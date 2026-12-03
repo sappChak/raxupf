@@ -17,7 +17,7 @@ nix = { version = "0.32", features = ["net"] }
 raxupf-common = { path = "../raxupf-common", features = ["user"] }
 
 anyhow = { workspace = true, default-features = true }
-aya = { workspace = true, features = ["test-helpers"] }
+aya = { workspace = true }
 aya-log = { workspace = true }
 env_logger = { workspace = true }
 libc = { workspace = true }
@@ -31,11 +31,11 @@ tokio = { workspace = true, features = [
     "sync"
 ] }
 clap = { workspace = true, features = ["derive"] }
-serde-aux = "4.7.0"
-serde = "1.0.228"
-config = "0.15"
-rs-pfcp = "0.5.0"
-winnow = "1"
+serde-aux = { workspace = true }
+serde = { workspace = true }
+config = { workspace = true }
+rs-pfcp = { workspace = true }
+winnow = { workspace = true }
 
 [build-dependencies]
 anyhow = { workspace = true }

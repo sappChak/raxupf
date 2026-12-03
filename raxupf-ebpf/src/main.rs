@@ -152,8 +152,8 @@ fn handle_gtp_pkt(ctx: &XdpContext, pkt_ctx: &PacketContext) -> Result<u32, ()> 
 
 fn handle_n6_pkt(ctx: &XdpContext, pkt_ctx: &PacketContext) -> Result<u32, ()> {
     let dl_pdrs = match pkt_ctx.dst_ip() {
-        IpAddr::V4(ipv4_addr) => unsafe { DOWNLINK_PDRS_V4.get(ipv4_addr.to_bits()) },
-        IpAddr::V6(ipv6_addr) => unsafe { DOWNLINK_PDRS_V6.get(ipv6_addr.to_bits()) },
+        IpAddr::V4(ipv4_addr) => unsafe { DOWNLINK_PDRS_V4.get(&ipv4_addr.to_bits()) },
+        IpAddr::V6(ipv6_addr) => unsafe { DOWNLINK_PDRS_V6.get(&ipv6_addr.to_bits()) },
     };
     if let Some(dl_pdrs) = dl_pdrs {
         let parsed_pdr = match process_pdrs(ctx, pkt_ctx, dl_pdrs) {

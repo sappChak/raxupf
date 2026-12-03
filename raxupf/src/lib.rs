@@ -48,37 +48,37 @@ pub trait StoreRules {
 impl StoreRules for BpfMaps {
     fn insert_ul_pdrs(&self, teid: u32, pdrs: [PdrInfo; PDR_MAP_SIZE]) -> anyhow::Result<()> {
         let mut ul_pdrs = self.ul_pdrs.lock().unwrap();
-        ul_pdrs.insert(teid, pdrs, 0)?;
+        ul_pdrs.insert(&teid, &pdrs, 0)?;
         Ok(())
     }
 
     fn insert_dl_pdrs_ivp4(&self, ipv4: u32, pdrs: [PdrInfo; PDR_MAP_SIZE]) -> anyhow::Result<()> {
         let mut dl_pdrs = self.dl_pdrs_v4.lock().unwrap();
-        dl_pdrs.insert(ipv4, pdrs, 0)?;
+        dl_pdrs.insert(&ipv4, &pdrs, 0)?;
         Ok(())
     }
 
     fn insert_dl_pdr_ivp6(&self, ipv6: u128, pdrs: [PdrInfo; PDR_MAP_SIZE]) -> anyhow::Result<()> {
         let mut dl_pdrs = self.dl_pdrs_v6.lock().unwrap();
-        dl_pdrs.insert(ipv6, pdrs, 0)?;
+        dl_pdrs.insert(&ipv6, &pdrs, 0)?;
         Ok(())
     }
 
     fn insert_far(&self, far_id: u32, far: FarInfo) -> anyhow::Result<()> {
         let mut fars = self.fars.lock().unwrap();
-        fars.insert(far_id, far, 0)?;
+        fars.insert(&far_id, &far, 0)?;
         Ok(())
     }
 
     fn insert_qer(&self, qer_id: u32, qer: QerInfo) -> anyhow::Result<()> {
         let mut qers = self.qers.lock().unwrap();
-        qers.insert(qer_id, qer, 0)?;
+        qers.insert(&qer_id, &qer, 0)?;
         Ok(())
     }
 
     fn insert_urr(&self, urr_id: u32, urr: UrrInfo) -> anyhow::Result<()> {
         let mut urrs = self.urrs.lock().unwrap();
-        urrs.insert(urr_id, urr, 0)?;
+        urrs.insert(&urr_id, &urr, 0)?;
         Ok(())
     }
 }

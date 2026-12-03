@@ -143,8 +143,8 @@ pub async fn spawn_dataplane_test_setup<'a>(
     let (netns, n3_ifindex) = prepare_netns();
 
     let mut array = AyaArray::try_from(ebpf.take_map("INT_IPS_V4").unwrap())?;
-    array.set(0, UPF_IP.to_bits(), 0)?;
-    array.set(1, UPF_IP.to_bits(), 0)?;
+    array.set(0, &UPF_IP.to_bits(), 0)?;
+    array.set(1, &UPF_IP.to_bits(), 0)?;
 
     let maps = Arc::new(BpfMaps::new(ebpf)?);
     let load_result = load_xdp_progs(ebpf)?;

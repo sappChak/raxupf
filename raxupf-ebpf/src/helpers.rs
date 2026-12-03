@@ -289,7 +289,9 @@ pub fn get_fib_macs(
         _ => return Err(xdp_action::XDP_DROP),
     }
 
-    Ok(FibMacs::new(fib.smac, fib.dmac, fib.ifindex))
+    let fib_smac = unsafe { fib.__bindgen_anon_6.__bindgen_anon_2.smac };
+    let fib_dmac = unsafe { fib.__bindgen_anon_6.__bindgen_anon_2.dmac };
+    Ok(FibMacs::new(fib_smac, fib_dmac, fib.ifindex))
 }
 
 #[inline(always)]

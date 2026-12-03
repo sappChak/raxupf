@@ -25,7 +25,7 @@ pub fn handle_gpdu_message(ctx: &XdpContext, pkt_ctx: &PacketContext) -> Result<
     let local_ipv4 = pkt_ctx.upf_ip();
     let teid = gtp.gtpu.local_fteid.teid().value();
 
-    if let Some(ul_pdrs) = unsafe { UPLINK_PDRS.get(teid) } {
+    if let Some(ul_pdrs) = unsafe { UPLINK_PDRS.get(&teid) } {
         let parsed_pdr = match process_pdrs(ctx, pkt_ctx, ul_pdrs) {
             Ok(pdr) => pdr,
             Err(err) => return Ok(err),
