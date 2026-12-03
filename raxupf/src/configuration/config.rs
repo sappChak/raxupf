@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use config::builder::DefaultState;
 use serde_aux::field_attributes::deserialize_number_from_string;
 
@@ -41,10 +43,19 @@ pub struct LoggerConfiguration {
     pub level: String,
 }
 
+fn config_dir() -> PathBuf {
+    if let Ok(dir) = std::env::var("APP_CONFIG_DIR") {
+        return PathBuf::from(dir);
+    }
+
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crate directory has a parent")
+        .join("config")
+}
+
 pub fn get_configuration() -> Result<Configuration, config::ConfigError> {
-    let mut base_path = std::env::current_dir().expect("Failed to get current directory.");
-    let _ = base_path.pop();
-    let config_directory = base_path.join("config");
+    let config_directory = config_dir();
 
     let builder = config::ConfigBuilder::<DefaultState>::default()
         .add_source(config::File::from(config_directory.join("base")).required(true));

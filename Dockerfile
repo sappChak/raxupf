@@ -42,7 +42,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*
 
 ENV RUST_LOG=info \
-    APP_ENVIRONMENT=local
+    APP_ENVIRONMENT=local APP_CONFIG_DIR=/config
 
 COPY --link config /config
 COPY --link --chmod=755 entrypoint.sh /usr/local/bin/entrypoint.sh
